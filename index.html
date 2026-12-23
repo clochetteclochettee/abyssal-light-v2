@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abyssal Light: Interactive Anamorphic Jellyfish</title>
+<style>
+  :root { --c: #9fd8ff; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #000; overflow: hidden; color: #dfefff;
+    font-family: "Montserrat", "Helvetica Neue", Arial, sans-serif; }
+  #stage { position: fixed; inset: 0; display: flex; background: #000; }
+  #stage canvas { flex: 1 1 0; min-width: 0; width: 50%; height: 100%; object-fit: fill; background: #000; display: block; transition: filter 1.4s ease; }
+  #stage canvas:only-child { width: 100%; }
+  #stage.single { display: block; }
+  #stage.single canvas { position: absolute; flex: none; }
+  body.playing { cursor: none; }
+
+  /* start menu */
+  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; padding: 30px 16px;
+    gap: 34px; background: radial-gradient(ellipse at 50% 40%, #0b2236 0%, #02060b 70%); z-index: 10; text-align: center; }
+  #menu h1 { font-weight: 200; letter-spacing: .45em; font-size: clamp(28px, 4vw, 54px); padding-left: .45em; }
+  #menu p.sub { font-weight: 300; letter-spacing: .3em; font-size: 12px; opacity: .65; margin-top: -18px; }
+  .choices { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
+  .choice { width: 220px; padding: 26px 18px; border: 1px solid #2c4d66; background: rgba(20, 50, 75, .25); color: #dfefff;
+    cursor: pointer; letter-spacing: .25em; font-size: 15px; font-weight: 300; transition: .2s; font-family: inherit; }
+  .choice:hover, .choice:focus-visible { border-color: var(--c); background: rgba(60, 140, 200, .18); outline: none; }
+  .choice small { display: block; margin-top: 10px; letter-spacing: .08em; font-size: 11px; opacity: .6; }
+  .shape { margin: 0 auto 14px; width: 120px; height: 46px; display: flex; gap: 0; }
+  .shape span { flex: 1; border: 1px solid #2c4d66; }
+  .shape span.on { background: linear-gradient(180deg, #1d6fa8, #0a2a44); border-color: var(--c); }
+  label.opt { font-size: 13px; letter-spacing: .08em; opacity: .85; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .help { max-width: 760px; font-size: 12.5px; line-height: 1.75; opacity: .6; letter-spacing: .03em; }
+  kbd { border: 1px solid #3a5a72; padding: 1px 6px; border-radius: 3px; font-size: 11px; }
+
+  /* hand-tracking HUD */
+  #hud { position: fixed; right: 18px; bottom: 18px; width: 260px; z-index: 5; background: rgba(0, 10, 20, .7);
+    border: 1px solid #1f3b52; padding: 10px; font-size: 11px; letter-spacing: .12em; display: none; }
+  #hud canvas { width: 100%; display: block; transform: scaleX(-1); background: #000; }
+  #hud .row { display: flex; justify-content: space-between; margin-top: 8px; opacity: .8; }
+  #bar { position: relative; height: 6px; background: #12293a; margin-top: 6px; }
+  #bar i { position: absolute; top: -3px; width: 4px; height: 12px; background: var(--c); left: 0; }
+  #status { margin-top: 6px; opacity: .7; min-height: 1.4em; }
+  body.cam #hud { display: block !important; position: fixed; inset: 0; width: auto; border: 0; background: #000; padding: 18px;
+    display: flex; flex-direction: column; justify-content: center; }
+  body.cam #hud canvas { max-height: 60vh; object-fit: contain; opacity: .55; }
+  body.cam #hud .row, body.cam #status { font-size: 14px; }
+  #flip { display: none; margin-top: 14px; padding: 12px; background: transparent; border: 1px solid #2c4d66; color: #dfefff; letter-spacing: .2em; font-family: inherit; }
+  body.cam #flip { display: block; }
+  @media (max-width: 700px) { .choice { width: 150px; padding: 16px 10px; font-size: 12px; } #menu { gap: 20px; } .help { font-size: 11px; } }
+  #toast { position: fixed; left: 50%; top: 24px; transform: translateX(-50%); z-index: 6; font-size: 12px; letter-spacing: .2em;
+    background: rgba(0, 10, 20, .75); border: 1px solid #1f3b52; padding: 8px 16px; opacity: 0; transition: opacity .4s; pointer-events: none; }
+</style>
+</head>
+<body>
+
+<div id="stage"></div>
+
+<div id="menu">
+  <h1>ABYSSAL LIGHT</h1>
+  <p class="sub">INTERACTIVE GLASSES-FREE 3D</p>
+  <div class="choices">
+    <button class="choice" data-side="left"><div class="shape"><span class="on"></span><span></span></div>LEFT SCREEN<small>put this window on the left monitor</small></button>
+    <button class="choice" data-side="right"><div class="shape"><span></span><span class="on"></span></div>RIGHT SCREEN<small>put this window on the right monitor</small></button>
+    <button class="choice" data-side="both"><div class="shape"><span class="on"></span><span class="on"></span></div>BOTH<small>one window stretched over two monitors</small></button>
+    <button class="choice" data-side="camera"><div class="shape" style="width:46px"><span class="on" style="border-radius:6px"></span></div>PHONE CAMERA<small>open on your phone, place it in the middle</small></button>
+  </div>
+  <div style="display:flex;gap:26px;flex-wrap:wrap;justify-content:center;align-items:center">
+    <label class="opt">ROOM CODE <input id="room" maxlength="12" style="width:130px;padding:8px 10px;background:#06121c;border:1px solid #2c4d66;color:#dfefff;letter-spacing:.3em;font-family:inherit;text-transform:uppercase"></label>
+    <label class="opt">THIS SCREEN <input id="diag" type="number" min="10" max="120" step="0.1" style="width:80px;padding:8px 10px;background:#06121c;border:1px solid #2c4d66;color:#dfefff;font-family:inherit"> INCH</label>
+    <label class="opt"><input type="checkbox" id="useHands" checked> Hand tracking on this computer (webcam)</label>
+  </div>
+  <div class="help">
+    <b>Two computers:</b> open this page on both and type the <b>same room code</b>. On the computer with the webcam keep hand tracking ticked; on the other, untick it. Pick LEFT on one, RIGHT on the other. They sync over the internet.<br>
+    <b>One computer, two monitors:</b> open two windows, same room code, LEFT in one and RIGHT in the other.<br>
+    Show your hand to the camera. <b>Open hand</b>: the jellyfish swims far back into the box. <b>Close your hand into a fist</b>: it comes close, out at you. Half-open hand = in between. <b>Move your hand left / right</b>: the jellyfish swims left / right.<br>
+    Show <b>1, 2 or 3 fingers</b> to change the light colour (blue / emerald / crimson); the jellyfish keeps moving on its own meanwhile. Keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> do the same.<br>
+    <b>Different screen sizes:</b> type each monitor's diagonal size (inches). The bigger screen shrinks its picture to the same physical size as the smaller one, lined up at the corner. Fine-tune with <kbd>[</kbd> <kbd>]</kbd>, move up/down with <kbd>V</kbd>.<br>
+    <kbd>A</kbd> <kbd>D</kbd> move left/right · <kbd>M</kbd> flip left/right · <kbd>F</kbd> fullscreen · <kbd>H</kbd> show/hide hand view · <kbd>R</kbd> recalibrate hand · <kbd>←</kbd><kbd>→</kbd> or mouse wheel: manual control · <kbd>Esc</kbd> menu
+  </div>
+</div>
+
+<div id="hud">
+  <canvas id="cam" width="320" height="240"></canvas>
+  <div id="bar"><i></i></div>
+  <div class="row"><span>◀ OPEN HAND (far)</span><span>FIST (close) ▶</span></div>
+  <div id="status">starting camera…</div>
+  <button id="flip">SWITCH FRONT / BACK CAMERA</button>
+</div>
+<div id="toast"></div>
+
+<script type="module">
+const VERSION = "v2.1";
+const FPS = 24, FRAMES = 122;
+// show any error on screen so it can be reported
+const errBox = document.createElement("div");
+errBox.style.cssText = "position:fixed;left:10px;bottom:10px;z-index:99;max-width:70vw;font:12px monospace;color:#ffb3b3;background:rgba(40,0,0,.85);padding:8px 10px;display:none;white-space:pre-wrap";
+document.body.appendChild(errBox);
+function showErr(m) { errBox.style.display = "block"; errBox.textContent = (errBox.textContent + "\n" + m).trim().split("\n").slice(-6).join("\n"); }
+window.addEventListener("error", e => showErr("ERROR: " + e.message));
+window.addEventListener("unhandledrejection", e => showErr("ERROR: " + (e.reason && e.reason.message || e.reason)));
+document.querySelector("#menu .sub").textContent = "INTERACTIVE GLASSES-FREE 3D  ·  " + VERSION;
+if (location.protocol === "file:") showErr("Open the https://…github.io link, not the file on your computer (the browser blocks loading from a file).");
+const stage = document.getElementById("stage");
+const menu = document.getElementById("menu");
+const hud = document.getElementById("hud");
+const bar = document.querySelector("#bar i");
+const statusEl = document.getElementById("status");
+const toastEl = document.getElementById("toast");
+const chan = ("BroadcastChannel" in window) ? new BroadcastChannel("abyssal-light") : null;
+
+let videos = [], isController = false;
+let progress = 0.2;          // 0 = jellyfish deep inside the box, 1 = coming out at you
+let target = 0.2;
+let lastInput = -1e9;        // last time a hand / manual input changed the target
+let remoteUntil = 0;         // follow another window while it is sending
+
+function toast(msg) { toastEl.textContent = msg; toastEl.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.style.opacity = 0, 1800); }
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// ---------- start ----------
+try { document.getElementById("room").value = localStorage.getItem("abyssal-room") || "JELLY"; document.getElementById("diag").value = localStorage.getItem("abyssal-diag") || 24; } catch (e) { document.getElementById("room").value = "JELLY"; document.getElementById("diag").value = 24; }
+document.getElementById("diag").addEventListener("change", e => { try { localStorage.setItem("abyssal-diag", e.target.value); } catch (x) {} });
+document.querySelectorAll(".choice").forEach(b => b.addEventListener("click", () => start(b.dataset.side)));
+
+async function start(side) {
+  if (side === "camera") return startCamera();
+  const sides = side === "both" ? ["left", "right"] : [side];
+  stage.innerHTML = "";
+  // preload every frame as an image -> instant frame changes (no video seeking)
+  const sub = document.querySelector("#menu .sub");
+  // two layer files shared by both screens: background (box + water, jellyfish removed) and the glowing jellyfish
+  const loadBin = async (file, share, offset) => {
+    const r = await fetch(file);
+    if (!r.ok) throw new Error(file.split('?')[0] + " not found (" + r.status + "): upload it to the repo");
+    const size = +r.headers.get("content-length") || 0, reader = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done: d, value } = await reader.read(); if (d) break; parts.push(value); got += value.length;
+      if (size) sub.textContent = `LOADING ${Math.round(offset + got / size * share)}%`; }
+    const buf = await new Blob(parts).arrayBuffer();
+    const hl = new DataView(buf).getUint32(0, true);
+    const index = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+    const base = 4 + hl;
+    return Promise.all(index.map(([o, n]) => new Promise(res => {
+      const im = new Image(); im.src = URL.createObjectURL(new Blob([new Uint8Array(buf, base + o, n)], { type: "image/jpeg" }));
+      im.onload = () => (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => res(im));
+      im.onerror = () => res(null);
+    })));
+  };
+  LAYER_B = await loadBin("background.bin?" + VERSION, 47, 0);
+  LAYER_J = await loadBin("jellyfish.bin?" + VERSION, 53, 47);
+  videos = sides.map(s => {
+    const c = document.createElement("canvas"); c.width = 1280; c.height = 720;
+    c._gl = makeRenderer(c, s);
+    stage.appendChild(c);
+    return c;
+  });
+  menu.style.display = "none";
+  document.body.classList.add("playing");
+  isController = document.getElementById("useHands").checked;
+  const room = (document.getElementById("room").value || "JELLY").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  try { localStorage.setItem("abyssal-room", room); localStorage.setItem("abyssal-diag", document.getElementById("diag").value); } catch (e) {}
+  connectRoom(room);
+  if (isController) { hud.style.display = "none"; initHands(); }
+  mySide = side; if (side !== "both") stage.classList.add("single");
+  layout(); addEventListener("resize", layout);
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  requestAnimationFrame(loop);
+}
+
+// ---------- phone = the hand-tracking camera in the middle ----------
+let facing = "user";
+async function startCamera() {
+  menu.style.display = "none"; document.body.classList.add("cam");
+  isController = true; mySide = "camera";
+  const room = (document.getElementById("room").value || "JELLY").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  try { localStorage.setItem("abyssal-room", room); } catch (e) {}
+  connectRoom(room);
+  try { await navigator.wakeLock?.request("screen"); } catch (e) {}      // keep the phone screen on
+  document.getElementById("flip").onclick = () => { facing = facing === "user" ? "environment" : "user"; restartCam && restartCam(); };
+  initHands();
+  requestAnimationFrame(loop);
+}
+let restartCam = null;
+
+// ---------- WebGL: background + moved jellyfish, warped onto this screen ----------
+let LAYER_B = null, LAYER_J = null;
+const HOMOG = {"L": [[0.3238429808282323, -0.000873134850561525, 0.02669692039489746], [-0.15563932490874016, 0.668460529736618, 0.16739338636398318], [-0.29892019755374044, -0.00174626970112305, 1.0]], "R": [[0.8882914229242819, -0.0012454255394579435, 0.5], [0.2219994411982129, 0.9534727889060205, 0.016765654087066654], [0.42637113969427926, -0.002490851078915887, 1.0]]};   // screen pixel -> sweet-spot picture (per panel)
+const MAX_SHIFT = 0.11;                   // how far the jellyfish can swim left/right (fraction of picture width)
+function makeRenderer(canvas, side) {
+  const gl = canvas.getContext("webgl", { antialias: false, preserveDrawingBuffer: false });
+  if (!gl) { showErr("WebGL is not available in this browser: use Chrome or Edge, and turn on hardware acceleration."); return null; }
+  const vs = `attribute vec2 a; varying vec2 v; void main(){ v = vec2((a.x+1.0)*0.5, (1.0-a.y)*0.5); gl_Position = vec4(a,0.0,1.0); }`;
+  const fs = `precision mediump float; varying vec2 v; uniform sampler2D B; uniform sampler2D J; uniform mat3 H; uniform float sx;
+    void main(){ vec3 p = H * vec3(v,1.0); vec2 t = p.xy / p.z; vec3 c = vec3(0.0);
+      if (t.x>=0.0 && t.x<=1.0 && t.y>=0.0 && t.y<=1.0) c = texture2D(B,t).rgb;
+      vec2 tj = t - vec2(sx, 0.0);
+      if (tj.x>=0.0 && tj.x<=1.0 && tj.y>=0.0 && tj.y<=1.0) c += texture2D(J,tj).rgb;
+      gl_FragColor = vec4(min(c, vec3(1.0)), 1.0); }`;
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, "a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const tex = unit => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    return t; };
+  const tB = tex(0), tJ = tex(1);
+  gl.uniform1i(gl.getUniformLocation(pr, "B"), 0); gl.uniform1i(gl.getUniformLocation(pr, "J"), 1);
+  const M = HOMOG[side === "left" ? "L" : "R"];
+  gl.uniformMatrix3fv(gl.getUniformLocation(pr, "H"), false, new Float32Array([M[0][0], M[1][0], M[2][0], M[0][1], M[1][1], M[2][1], M[0][2], M[1][2], M[2][2]]));
+  const uSx = gl.getUniformLocation(pr, "sx");
+  let lastI = -1;
+  return { draw(i, shift) {
+    if (i !== lastI && LAYER_B[i] && LAYER_J[i]) {
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tB); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, LAYER_B[i]);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tJ); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, LAYER_J[i]);
+      lastI = i;
+    }
+    gl.uniform1f(uSx, shift * MAX_SHIFT);
+    gl.viewport(0, 0, canvas.width, canvas.height); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  } };
+}
+
+// ---------- render loop: scrub the video to the jellyfish position ----------
+let lastT = performance.now();
+let idlePos = 0.2, idleDir = 1, lastIdx = -1, wasIdle = false;
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  const idle = now - lastInput > 2500 && now > remoteUntil;
+  let goal, speed;
+  if (idle) {
+    // nobody controlling (or showing 1-2-3): play the WHOLE clip back and forth at real speed (24 fps)
+    if (!wasIdle) idlePos = progress;
+    idlePos += idleDir * dt * FPS / (FRAMES - 1);
+    if (idlePos > 1) { idlePos = 1; idleDir = -1; }
+    if (idlePos < 0) { idlePos = 0; idleDir = 1; }
+    goal = idlePos; speed = 25;
+  } else {
+    goal = target + 0.02 * Math.sin(now / 300);    // keep the water alive while the hand holds still
+    speed = 9;
+  }
+  wasIdle = idle;
+  if (now > remoteUntil) progress += (clamp(goal, 0, 1) - progress) * (1 - Math.exp(-dt * speed));
+  else progress += (remoteP - progress) * (1 - Math.exp(-dt * 18));
+  progress = clamp(progress, 0, 1);
+  if ((isController || now - lastInput < 2500) && now > remoteUntil && now - lastSend > 33) { send(progress); lastSend = now; }
+  // left / right position of the jellyfish (-1 .. 1)
+  let xGoal = (now - lastHandX < 800) ? xTarget : 0.35 * Math.sin(now / 2600);   // no hand: slow sway
+  if (now > remoteUntil) xPos += (xGoal - xPos) * (1 - Math.exp(-dt * 6));
+  else xPos += (remoteX - xPos) * (1 - Math.exp(-dt * 18));
+  const idx = Math.round(progress * (FRAMES - 1));
+  for (const c of videos) if (c._gl) c._gl.draw(idx, xPos);
+  if (idx !== lastIdx) { lastIdx = idx; window.__frames = (window.__frames || 0) + 1; }
+  bar.style.left = `calc(${progress * 100}% - 2px)`;
+  requestAnimationFrame(loop);
+}
+let lastSend = 0, remoteP = 0.2, conns = [], peer = null;
+let xPos = 0, xTarget = 0, remoteX = 0, lastHandX = -1e9, xDir = 1;
+try { xDir = +localStorage.getItem("abyssal-xdir") || 1; } catch (e) {}
+let warnedVer = false;
+function checkVer(v) { if (v && v !== VERSION && !warnedVer) { warnedVer = true; showErr("Another device runs " + v + " but this one runs " + VERSION + ": refresh all devices with Ctrl+Shift+R (phone: close the tab and open the link again)."); } if (!v && !warnedVer) { warnedVer = true; showErr("Another device runs an OLD version of the site: refresh all devices (phone: close the tab and reopen the link)."); } }
+function receive(p, x) {
+  if (performance.now() - lastInput < 600) return;   // my own input wins
+  remoteP = p; if (typeof x === "number") remoteX = x; remoteUntil = performance.now() + 500;
+}
+// ---------- physical screen-size matching ----------
+let mySide = "left", otherScreen = null, fine = 1, valign = 0;
+try { fine = +localStorage.getItem("abyssal-fine") || 1; valign = +localStorage.getItem("abyssal-valign") || 0; } catch (e) {}
+function saveFine() { try { localStorage.setItem("abyssal-fine", fine); localStorage.setItem("abyssal-valign", valign); } catch (e) {} }
+function myScreen() {
+  const diag = parseFloat(document.getElementById("diag").value) || 24;
+  const ar = screen.width / screen.height;                    // this monitor's shape
+  const h = diag / Math.sqrt(1 + ar * ar);
+  return { w: h * ar, h, diag };                              // physical size in inches
+}
+function layout() {
+  if (mySide === "both" || !videos.length) return;
+  const v = videos[0], W = innerWidth, H = innerHeight;
+  const me = myScreen();
+  // tallest 16:9 picture each screen can show (inches)
+  const maxH = sc => Math.min(sc.h, sc.w * 9 / 16);
+  let hIn = maxH(me);
+  if (otherScreen) hIn = Math.min(hIn, maxH(otherScreen));   // both screens show the same physical size
+  const pxPerIn = W / me.w;
+  let ph = hIn * pxPerIn * fine, pw = ph * 16 / 9;
+  if (pw > W) { pw = W; ph = pw * 9 / 16; }
+  if (ph > H) { ph = H; pw = ph * 16 / 9; }
+  v.style.width = pw + "px"; v.style.height = ph + "px";
+  // stick to the corner where the two screens meet
+  v.style.left = mySide === "left" ? (W - pw) + "px" : "0px";
+  v.style.top = [H - ph, (H - ph) / 2, 0][valign] + "px";
+}
+function shareScreen() {
+  if (mySide === "camera") return;
+  const msg = { screen: myScreen() };
+  if (chan) chan.postMessage(msg);
+  for (const c of conns) if (c.open) c.send(msg);
+}
+function onScreenMsg(sc) {
+  if (!sc || !sc.w) return;
+  const changed = !otherScreen || Math.abs(otherScreen.w - sc.w) > 0.01;
+  otherScreen = sc; layout();
+  if (changed) { shareScreen(); toast(`SCREENS MATCHED: ${myScreen().diag} in + ${sc.diag} in`); }
+}
+setInterval(() => { if (videos.length) shareScreen(); }, 3000);
+// ---------- light colours (gesture 1 / 2 / 3) ----------
+const LIGHTS = {
+  1: { name: "ABYSS BLUE",     f: "hue-rotate(0deg) saturate(1)" },              // original colours
+  2: { name: "EMERALD",        f: "hue-rotate(-70deg) saturate(1.25)" },
+  3: { name: "CRIMSON",        f: "hue-rotate(150deg) saturate(1.3)" },
+};
+let lightIdx = 1;
+function applyLight(i, announce) {
+  if (!LIGHTS[i]) return;
+  const changed = i !== lightIdx; lightIdx = i;
+  for (const v of videos) {
+    v.style.filter = LIGHTS[i].f + " brightness(1.7)";                         // flash of light…
+    setTimeout(() => v.style.filter = LIGHTS[i].f + " brightness(1)", 350);   // …then settle into the new colour
+  }
+  if (changed || announce) toast("LIGHT " + i + ": " + LIGHTS[i].name);
+}
+function sendLight(i) {
+  if (chan) chan.postMessage({ c: i });
+  for (const c of conns) if (c.open) c.send({ c: i });
+}
+function send(p) {
+  const msg = { p, x: xPos, v: VERSION };
+  if (chan) chan.postMessage(msg);
+  for (const c of conns) if (c.open) c.send(msg);
+}
+if (chan) chan.onmessage = e => { if (typeof e.data.c === "number") applyLight(e.data.c); if (typeof e.data.p === "number") { checkVer(e.data.v); receive(e.data.p, e.data.x); } if (e.data.screen) onScreenMsg(e.data.screen); };
+// internet sync between two computers (PeerJS / WebRTC, no server of our own needed)
+function connectRoom(room) {
+  const s = document.createElement("script");
+  s.src = "peerjs.min.js";
+  s.onload = () => {
+    const hostId = "abyssal-light-" + room;
+    const wire = c => { conns.push(c); c.on("data", d => { if (!d) return;
+        if (peer && peer.id === hostId) for (const o of conns) if (o !== c && o.open) o.send(d);   // host relays to the others
+        if (typeof d.c === "number") applyLight(d.c); if (typeof d.p === "number") { checkVer(d.v); receive(d.p, d.x); } if (d.screen && mySide !== "camera") onScreenMsg(d.screen); }); c.on("open", () => { toast("CONNECTED"); shareScreen(); }); c.on("close", () => { conns = conns.filter(x => x !== c); toast("DISCONNECTED"); }); };
+    // try to be the host of this room; if the room already has a host, join it
+    const tryHost = () => {
+      peer = new Peer(hostId);
+      peer.on("open", () => toast("ROOM " + room + ": waiting for the other screen"));
+      peer.on("connection", wire);
+      peer.on("error", err => { if (err.type === "unavailable-id") { peer.destroy(); join(); } else console.warn(err); });
+    };
+    const join = () => {
+      peer = new Peer();
+      peer.on("open", () => { const c = peer.connect(hostId, { reliable: false }); wire(c); });
+      peer.on("error", err => { console.warn(err); if (err.type === "peer-unavailable") setTimeout(() => { peer.destroy(); tryHost(); }, 1500); });
+    };
+    tryHost();
+  };
+  s.onerror = () => toast("NO INTERNET: computers cannot sync");
+  document.head.appendChild(s);
+}
+
+// ---------- manual control ----------
+function nudge(d) { target = clamp((performance.now() - lastInput > 2500 ? progress : target) + d, 0, 1); lastInput = performance.now(); }
+addEventListener("wheel", e => nudge(e.deltaY > 0 ? -0.05 : 0.05), { passive: true });
+addEventListener("keydown", e => {
+  if (e.key === "a" || e.key === "A") { xTarget = clamp(xTarget - 0.15, -1, 1); lastHandX = performance.now() + 4000; lastInput = performance.now(); }
+  else if (e.key === "d" || e.key === "D") { xTarget = clamp(xTarget + 0.15, -1, 1); lastHandX = performance.now() + 4000; lastInput = performance.now(); }
+  else if (e.key === "ArrowRight") nudge(0.04);
+  else if (e.key === "ArrowLeft") nudge(-0.04);
+  else if (e.key === "f" || e.key === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if ((e.key === "h" || e.key === "H") && isController) hud.style.display = hud.style.display === "none" ? "block" : "none";
+  else if (e.key === "r" || e.key === "R") { openMax = 1.75; fistMin = 1.15; toast("HAND RECALIBRATED"); }
+  else if (e.key === "m" || e.key === "M") { xDir = -xDir; try { localStorage.setItem("abyssal-xdir", xDir); } catch (x) {} toast("LEFT / RIGHT FLIPPED"); }
+  else if (["1", "2", "3"].includes(e.key)) { applyLight(+e.key, true); sendLight(+e.key); }
+  else if (e.key === "]") { fine = Math.min(1.5, fine + 0.01); saveFine(); layout(); toast("SIZE " + Math.round(fine * 100) + "%"); }
+  else if (e.key === "[") { fine = Math.max(0.5, fine - 0.01); saveFine(); layout(); toast("SIZE " + Math.round(fine * 100) + "%"); }
+  else if (e.key === "v" || e.key === "V") { valign = (valign + 1) % 3; saveFine(); layout(); toast(["ALIGN BOTTOM", "ALIGN CENTER", "ALIGN TOP"][valign]); }
+  else if (e.key === "Escape" && !document.fullscreenElement) location.reload();
+});
+
+// ---------- hand tracking (MediaPipe Hand Landmarker) ----------
+function processHand(lm, w3, now) {
+        // how open is the hand? fingertip-to-wrist distance relative to palm length (3D, works at any distance/angle)
+        const D = (a, b) => Math.hypot(w3[a].x - w3[b].x, w3[a].y - w3[b].y, (w3[a].z - w3[b].z) || 0);
+        const palm = D(0, 9);
+        const open = (D(0, 8) + D(0, 12) + D(0, 16) + D(0, 20)) / 4 / palm;   // ~2 open hand, ~1 fist
+        // which fingers are straight? (tip further from the wrist than the middle joint)
+        const ext = [[8, 6], [12, 10], [16, 14], [20, 18]].map(([t, j]) => D(0, t) > D(0, j) * 1.12 ? 1 : 0).join("");
+        const num = { "1000": 1, "1100": 2, "1110": 3 }[ext] || 0;
+        if (num !== gCand) { gCand = num; gSince = now; }
+        if (num) {
+          // counting gesture: change the light only; the jellyfish keeps playing as usual
+          if (now - gSince > 450 && num !== lastGesture) { lastGesture = num; applyLight(num, true); sendLight(num); }
+          lastInput = -1e9;                                   // jellyfish plays on by itself
+          statusEl.textContent = "LIGHT " + num + (now - gSince > 450 ? "" : "…");
+          drawHand(lm); return;
+        }
+        lastGesture = 0;
+        openSmooth = openSmooth == null ? open : openSmooth + (open - openSmooth) * 0.4;
+        // learn this person's range a little (keeps it working for small/big hands)
+        openMax = Math.max(openMax * 0.999 + openSmooth * 0.001, Math.min(openSmooth, 2.4));
+        fistMin = Math.min(fistMin * 0.999 + openSmooth * 0.001, Math.max(openSmooth, 0.7));
+        const f = clamp((openMax - openSmooth) / Math.max(0.3, openMax - fistMin), 0, 1);   // 0 open .. 1 fist
+        target = f;            // open hand = far (0), fist = close (1)
+        // move your hand left / right -> the jellyfish swims left / right
+        const px = (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5;   // palm centre in the camera image
+        // the camera faces the viewer, so the viewer's right is the image's left
+        xTarget = clamp((0.5 - px) * 2 * 1.5 * xDir, -1, 1); lastHandX = now;
+        lastInput = now;
+        statusEl.textContent = f < 0.25 ? "OPEN HAND: far" : f > 0.75 ? "FIST: close" : "half open";
+        drawHand(lm);
+}
+window.__fakeHand = (lm, w3) => { isController = true; processHand(lm, w3 || lm, performance.now()); };
+
+let base = null, openSmooth = null, openMax = 1.75, fistMin = 1.15, gCand = 0, gSince = 0, lastGesture = 0;
+let drawHand = () => {};
+async function initHands() {
+  const cam = document.getElementById("cam"), ctx = cam.getContext("2d");
+  let video;
+  try {
+    video = document.createElement("video"); video.playsInline = true; video.muted = true;
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: facing } });
+    restartCam = async () => { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: facing } }); await video.play(); base = null; };
+    await video.play();
+  } catch (err) { statusEl.textContent = !window.isSecureContext ? "camera needs an https:// address (see README)" : "no camera: use mouse wheel / arrows"; return; }
+  statusEl.textContent = "loading hand model…";
+  let landmarker;
+  try {
+    const { FilesetResolver, HandLandmarker } = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
+    const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    landmarker = await HandLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate: "GPU" },
+      runningMode: "VIDEO", numHands: 1
+    });
+  } catch (err) { statusEl.textContent = "hand model failed (needs internet): use mouse wheel"; console.error(err); return; }
+  statusEl.textContent = "show your open hand";
+  const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+  drawHand = lm => {
+    ctx.strokeStyle = "#9fd8ff"; ctx.lineWidth = 2; ctx.fillStyle = "#ffffff";
+    for (const [a, b] of CONN) { ctx.beginPath(); ctx.moveTo(lm[a].x * cam.width, lm[a].y * cam.height); ctx.lineTo(lm[b].x * cam.width, lm[b].y * cam.height); ctx.stroke(); }
+    for (const p of lm) { ctx.beginPath(); ctx.arc(p.x * cam.width, p.y * cam.height, 2.5, 0, 7); ctx.fill(); }
+  };
+  let lastVT = -1;
+  function track() {
+    const now = performance.now();
+    if (video.currentTime !== lastVT) {
+      lastVT = video.currentTime;
+      const res = landmarker.detectForVideo(video, now);
+      ctx.drawImage(video, 0, 0, cam.width, cam.height);
+      const lm = res.landmarks && res.landmarks[0];
+      if (lm) {
+        processHand(lm, (res.worldLandmarks && res.worldLandmarks[0]) || lm, now);
+      } else {
+        if (openSmooth != null) statusEl.textContent = "show your hand";
+        openSmooth = null;
+      }
+    }
+    requestAnimationFrame(track);
+  }
+  track();
+}
+</script>
+</body>
+</html>
